@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lista de Compras do Mercado</title>
+    <!-- Inclui o Tailwind CSS para o estilo -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .ignored-item {
+            background-color: #e5e7eb; /* cinza mais claro */
+            position: relative;
+            transition: background-color 0.3s ease-in-out;
+        }
+        .sort-icon {
+            display: inline-block;
+            transition: transform 0.2s;
+        }
+        .sort-icon.asc {
+            transform: rotate(180deg);
+        }
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(255, 255, 255, 0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+        }
+        /* Modal de confirmação */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4 sm:p-8">
+
+    <div class="bg-white p-6 sm:p-8 rounded-2xl shadow-xl w-full max-w-4xl relative">
+        <h1 class="text-3xl sm:text-4xl font-extrabold text-gray-800 mb-4 text-center">🛒 Lista de Compras do Mercado</h1>
+        <p class="text-gray-600 text-center mb-4">Adicione, organize e gerencie suas listas de forma fácil.</p>
+
+        <!-- Loading overlay -->
+        <div id="loading-overlay" class="loading-overlay hidden">
+            <svg class="animate-spin -ml-1 mr-3 h-10 w-10 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+        </div>
+
+        <!-- Modal de Confirmação -->
+        <div id="confirm-modal" class="modal-overlay">
+            <div class="bg-white p-6 rounded-lg shadow-xl text-center">
+                <p class="text-lg font-bold mb-4">Tem certeza que deseja apagar esta lista?</p>
+                <div class="flex justify-center gap-4">
+                    <button id="confirm-yes" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700">Sim, Apagar</button>
+                    <button id="confirm-no" class="px-4 py-2 bg-gray-300 text-gray-800 rounded-lg hover:bg-gray-400">Cancelar</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Seção de Gerenciamento de Listas -->
+        <div class="flex flex-col sm:flex-row items-center justify-between gap-4 mb-8 p-4 bg-gray-50 rounded-lg">
+            <div class="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
+                <input type="text" id="list-name" placeholder="Nome da lista" class="flex-1 p-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <button id="save-list-btn" class="w-full sm:w-auto px-4 py-2 bg-green-600 text-white font-bold rounded-lg shadow-md hover:bg-green-700 transition-colors duration-200">
+                    Salvar
+                </button>
+            </div>
+            
+            <div class="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto mt-2 sm:mt-0">
+                <select id="saved-lists-select" class="flex-1 p-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto">
+                    <option value="">Carregar Lista</option>
+                </select>
+                <button id="new-list-btn" class="w-full sm:w-auto px-4 py-2 bg-blue-600 text-white font-bold rounded-lg shadow-md hover:bg-blue-700 transition-colors duration-200">
+                    Nova Lista
+                </button>
+                <button id="delete-list-btn" class="w-full sm:w-auto px-4 py-2 bg-red-600 text-white font-bold rounded-lg shadow-md hover:bg-red-700 transition-colors duration-200">
+                    Apagar Lista
+                </button>
+                <button id="export-excel-btn" class="w-full sm:w-auto px-4 py-2 bg-gray-600 text-white font-bold rounded-lg shadow-md hover:bg-gray-700 transition-colors duration-200">
+                    Exportar Excel
+                </button>
+            </div>
+        </div>
+
+        <!-- Mensagem de status -->
+        <div id="status-message" class="text-center mt-2 hidden">
+            <p class="bg-green-100 text-green-800 text-sm font-semibold px-4 py-2 rounded-lg inline-block">Lista Salva!</p>
+        </div>
+
+        <!-- Formulário para adicionar novos itens -->
+        <form id="item-form" class="flex flex-col sm:flex-row items-center gap-4 mb-4">
+            <input type="text" id="product-name" placeholder="Produto (Ex: Arroz)" required class="flex-1 p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button type="submit" class="w-full sm:w-auto px-6 py-3 bg-blue-600 text-white font-bold rounded-lg shadow-md hover:bg-blue-700 transition-colors duration-200">
+                Adicionar Item
+            </button>
+        </form>
+
+        <!-- Mensagem de erro para produtos duplicados -->
+        <div id="message-area" class="text-red-600 text-center mb-4 transition-all duration-300 ease-in-out hidden">
+            <p>Este produto já está na sua lista! Adicione outro ou altere a quantidade e o preço diretamente na tabela.</p>
+        </div>
+
+        <!-- Tabela da lista de compras -->
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors duration-200" data-sort-by="product">
+                            <div class="flex items-center">
+                                Produto <span id="sort-product" class="ml-1 sort-icon"></span>
+                            </div>
+                        </th>
+                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors duration-200" data-sort-by="quantity">
+                            <div class="flex items-center">
+                                Qtd <span id="sort-quantity" class="ml-1 sort-icon"></span>
+                            </div>
+                        </th>
+                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors duration-200" data-sort-by="price">
+                            <div class="flex items-center">
+                                Preço <span id="sort-price" class="ml-1 sort-icon"></span>
+                            </div>
+                        </th>
+                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total</th>
+                        <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Ignorar</th>
+                        <th scope="col" class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Excluir</th>
+                    </tr>
+                </thead>
+                <tbody id="shopping-list" class="bg-white divide-y divide-gray-200">
+                    <!-- Itens serão adicionados aqui via JavaScript -->
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Seção do total geral -->
+        <div class="mt-8 flex justify-end items-center border-t border-gray-200 pt-4">
+            <div class="text-xl font-bold text-gray-800">
+                Total Geral: <span id="grand-total" class="text-green-600 ml-2">R$ 0,00</span>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, onSnapshot, collection, addDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables provided by the environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // Initialize Firebase
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // State variables
+        let userId = null;
+        let currentListId = null;
+        let shoppingListItems = [];
+
+        // Select DOM elements
+        const form = document.getElementById('item-form');
+        const listContainer = document.getElementById('shopping-list');
+        const grandTotalDisplay = document.getElementById('grand-total');
+        const messageArea = document.getElementById('message-area');
+        const listNameInput = document.getElementById('list-name');
+        const saveListBtn = document.getElementById('save-list-btn');
+        const newListBtn = document.getElementById('new-list-btn');
+        const deleteListBtn = document.getElementById('delete-list-btn');
+        const exportExcelBtn = document.getElementById('export-excel-btn');
+        const savedListsSelect = document.getElementById('saved-lists-select');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const confirmModal = document.getElementById('confirm-modal');
+        const confirmYesBtn = document.getElementById('confirm-yes');
+        const confirmNoBtn = document.getElementById('confirm-no');
+        const statusMessage = document.getElementById('status-message');
+
+        // Sorting state
+        const sortState = {
+            product: 'desc',
+            quantity: 'desc',
+            price: 'desc'
+        };
+
+        // --- Firebase Authentication and Initialization ---
+        async function initAuthAndFirestore() {
+            loadingOverlay.classList.remove('hidden');
+            try {
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        listenForUserLists();
+                    } else {
+                        userId = crypto.randomUUID();
+                    }
+                    loadingOverlay.classList.add('hidden');
+                });
+            } catch (error) {
+                console.error('Erro de autenticação:', error);
+                loadingOverlay.classList.add('hidden');
+            }
+        }
+
+        function listenForUserLists() {
+            const listRef = collection(db, `artifacts/${appId}/users/${userId}/shoppingLists`);
+            onSnapshot(listRef, (snapshot) => {
+                savedListsSelect.innerHTML = '<option value="">Carregar Lista</option>';
+                snapshot.docs.forEach(doc => {
+                    const option = document.createElement('option');
+                    option.value = doc.id;
+                    option.textContent = doc.data().name || `Lista sem nome`;
+                    savedListsSelect.appendChild(option);
+                });
+            });
+        }
+
+        // --- Event Listeners for UI ---
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const productName = document.getElementById('product-name').value.trim();
+            if (!productName) return;
+
+            const isDuplicate = shoppingListItems.some(item => item.name.toLowerCase() === productName.toLowerCase());
+            if (isDuplicate) {
+                messageArea.classList.remove('hidden');
+                setTimeout(() => messageArea.classList.add('hidden'), 3000);
+            } else {
+                addItemToList(productName);
+                saveCurrentListToFirestore();
+            }
+
+            document.getElementById('product-name').value = '';
+            document.getElementById('product-name').focus();
+        });
+
+        document.querySelectorAll('th[data-sort-by]').forEach(header => {
+            header.addEventListener('click', () => {
+                const sortBy = header.getAttribute('data-sort-by');
+                sortList(sortBy);
+                renderList();
+            });
+        });
+
+        saveListBtn.addEventListener('click', saveCurrentListToFirestore);
+        newListBtn.addEventListener('click', createNewList);
+        deleteListBtn.addEventListener('click', () => {
+            if (currentListId) {
+                confirmModal.style.display = 'flex';
+            } else {
+                createNewList();
+            }
+        });
+        exportExcelBtn.addEventListener('click', () => exportToCsvOrExcel('xls'));
+        savedListsSelect.addEventListener('change', (e) => loadListFromFirestore(e.target.value));
+
+        confirmYesBtn.addEventListener('click', () => {
+            deleteCurrentList();
+            confirmModal.style.display = 'none';
+        });
+
+        confirmNoBtn.addEventListener('click', () => {
+            confirmModal.style.display = 'none';
+        });
+
+        // --- Core Application Logic ---
+        function renderList() {
+            listContainer.innerHTML = '';
+            shoppingListItems.forEach(item => {
+                const row = document.createElement('tr');
+                row.className = `hover:bg-gray-50 ${item.ignored ? 'ignored-item' : ''}`;
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="product-name-col text-sm font-medium text-gray-900">${item.name}</div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <input type="number" value="${item.quantity}" min="0" class="item-quantity w-16 text-sm text-center border-b border-gray-300 focus:outline-none focus:border-blue-500">
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <input type="number" value="${item.price}" step="0.01" min="0" class="item-price w-20 text-sm text-center border-b border-gray-300 focus:outline-none focus:border-blue-500">
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        <span class="item-total">R$ ${(item.quantity * item.price).toFixed(2)}</span>
+                    </td>
+                    <td class="px-2 py-4 whitespace-nowrap">
+                        <button class="toggle-ignore-btn bg-gray-200 text-gray-800 p-2 rounded-full hover:bg-gray-400 transition-colors duration-200">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                            </svg>
+                        </button>
+                    </td>
+                    <td class="px-2 py-4 whitespace-nowrap">
+                        <button class="delete-btn bg-gray-200 text-gray-800 p-2 rounded-full hover:bg-red-300 transition-colors duration-200">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm6 0a1 1 0 10-2 0v6a1 1 0 102 0V8z" clip-rule="evenodd" />
+                            </svg>
+                        </svg>
+                    </button>
+                </td>
+                `;
+
+                row.querySelector('.item-quantity').addEventListener('input', (e) => {
+                    item.quantity = parseFloat(e.target.value) || 0;
+                    e.target.closest('tr').querySelector('.item-total').textContent = `R$ ${(item.quantity * item.price).toFixed(2)}`;
+                    updateGrandTotal();
+                    saveCurrentListToFirestore();
+                });
+                row.querySelector('.item-price').addEventListener('input', (e) => {
+                    item.price = parseFloat(e.target.value) || 0;
+                    e.target.closest('tr').querySelector('.item-total').textContent = `R$ ${(item.quantity * item.price).toFixed(2)}`;
+                    updateGrandTotal();
+                    saveCurrentListToFirestore();
+                });
+                row.querySelector('.toggle-ignore-btn').addEventListener('click', () => {
+                    item.ignored = !item.ignored;
+                    row.classList.toggle('ignored-item');
+                    updateGrandTotal();
+                    saveCurrentListToFirestore();
+                });
+                row.querySelector('.delete-btn').addEventListener('click', () => {
+                    shoppingListItems = shoppingListItems.filter(i => i !== item);
+                    renderList();
+                    updateGrandTotal();
+                    saveCurrentListToFirestore();
+                });
+                listContainer.appendChild(row);
+            });
+            updateGrandTotal();
+        }
+
+        function addItemToList(name) {
+            shoppingListItems.push({
+                name: name,
+                quantity: 0,
+                price: 0,
+                ignored: false
+            });
+            renderList();
+        }
+
+        function sortList(sortBy) {
+            const sortOrder = sortState[sortBy] === 'asc' ? 1 : -1;
+
+            shoppingListItems.sort((a, b) => {
+                let aValue, bValue;
+                if (sortBy === 'product') {
+                    aValue = a.name.toLowerCase();
+                    bValue = b.name.toLowerCase();
+                    return aValue.localeCompare(bValue) * sortOrder;
+                } else {
+                    aValue = a[sortBy] || 0;
+                    bValue = b[sortBy] || 0;
+                    return (aValue - bValue) * sortOrder;
+                }
+            });
+
+            document.querySelectorAll('.sort-icon').forEach(icon => {
+                icon.textContent = '';
+                icon.classList.remove('asc');
+            });
+            const icon = document.getElementById(`sort-${sortBy}`);
+            icon.textContent = sortState[sortBy] === 'asc' ? '▲' : '▼';
+            sortState[sortBy] = sortState[sortBy] === 'asc' ? 'desc' : 'asc';
+        }
+
+        function updateGrandTotal() {
+            const total = shoppingListItems.reduce((acc, item) => {
+                if (!item.ignored) {
+                    return acc + (item.quantity * item.price);
+                }
+                return acc;
+            }, 0);
+            grandTotalDisplay.textContent = `R$ ${total.toFixed(2)}`;
+        }
+
+        // --- Firebase Functions ---
+        async function saveCurrentListToFirestore() {
+            if (!userId) return;
+            const listName = listNameInput.value.trim() || `Lista criada em ${new Date().toLocaleString()}`;
+
+            if (currentListId) {
+                const listRef = doc(db, `artifacts/${appId}/users/${userId}/shoppingLists`, currentListId);
+                await setDoc(listRef, { name: listName, items: shoppingListItems });
+            } else {
+                const listRef = collection(db, `artifacts/${appId}/users/${userId}/shoppingLists`);
+                const newDocRef = await addDoc(listRef, { name: listName, items: shoppingListItems });
+                currentListId = newDocRef.id;
+            }
+
+            // Show and hide the save status message
+            statusMessage.classList.remove('hidden');
+            setTimeout(() => {
+                statusMessage.classList.add('hidden');
+            }, 2000);
+        }
+
+        async function loadListFromFirestore(listId) {
+            if (!listId || !userId) return;
+            loadingOverlay.classList.remove('hidden');
+            const docRef = doc(db, `artifacts/${appId}/users/${userId}/shoppingLists`, listId);
+            const docSnap = await getDoc(docRef);
+
+            if (docSnap.exists()) {
+                const data = docSnap.data();
+                shoppingListItems = data.items || [];
+                listNameInput.value = data.name || 'Lista sem nome';
+                currentListId = listId;
+                renderList();
+            } else {
+                console.log("Nenhuma lista encontrada com este ID.");
+            }
+            loadingOverlay.classList.add('hidden');
+        }
+        
+        async function createNewList() {
+            shoppingListItems = [];
+            currentListId = null;
+            listNameInput.value = '';
+            renderList();
+        }
+
+        async function deleteCurrentList() {
+            if (!currentListId || !userId) return;
+            loadingOverlay.classList.remove('hidden');
+            try {
+                const docRef = doc(db, `artifacts/${appId}/users/${userId}/shoppingLists`, currentListId);
+                await deleteDoc(docRef);
+                console.log("Lista deletada com sucesso!");
+                createNewList();
+            } catch (error) {
+                console.error("Erro ao apagar lista:", error);
+            }
+            loadingOverlay.classList.add('hidden');
+        }
+
+        // --- Export to CSV/Excel Functionality ---
+        function exportToCsvOrExcel(format) {
+            if (shoppingListItems.length === 0) return;
+
+            const headers = ['Produto', 'Quantidade', 'Preco', 'Total', 'Ignorado'];
+            const rows = shoppingListItems.map(item => [
+                item.name,
+                item.quantity,
+                item.price,
+                (item.quantity * item.price).toFixed(2),
+                item.ignored ? 'Sim' : 'Nao'
+            ]);
+
+            const delimiter = format === 'csv' ? ';' : ',';
+            const filename = `lista-compras-${listNameInput.value || 'sem-nome'}.${format}`;
+
+            let content = "data:text/csv;charset=utf-8," 
+                + headers.join(delimiter) + '\n'
+                + rows.map(e => e.join(delimiter)).join('\n');
+
+            const encodedUri = encodeURI(content);
+            const link = document.createElement('a');
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", filename);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // Start the application
+        initAuthAndFirestore();
+
+    </script>
+</body>
+</html>
